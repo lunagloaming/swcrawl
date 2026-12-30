@@ -17,7 +17,7 @@ It is one HTML file and your text, with no dependencies and no build step.
    Then open <http://localhost:8000>. Opening `index.html` directly from disk doesn't work, because browsers won't let such a page read `crawl.txt`.
 4. Click **Click here**. Browsers only allow sound after a click, so the show waits for one. The text and music load in the meantime.
 
-To jump to another point in the show, move the mouse to the bottom of the screen and drag the slider that appears next to **Pause**.
+To jump to another point in the show, move the mouse to the bottom of the screen and drag the slider that appears next to **Pause**. On a touch screen, tap there first to show it.
 
 | Key | Action |
 |---|---|
@@ -69,8 +69,11 @@ Save it as `soundtrack.mp3`, starting right on the first note, because any silen
 To cut a file to fit with [ffmpeg](https://ffmpeg.org/), where `1.02` is the time of the first note in your recording:
 
 ```sh
-ffmpeg -ss 1.02 -i your-music.flac -t 82.98 -map 0:a:0 -q:a 0 soundtrack.mp3
+ffmpeg -ss 1.02 -i your-music.flac -t 82.98 -map 0:a:0 \
+  -af "afade=t=out:st=77.98:d=5:curve=hsin" -q:a 0 soundtrack.mp3
 ```
+
+The `afade` part puts the closing fade in the file itself, matched to the slide of the stars, because iPhones and iPads ignore volume changes made by a page. If your file has no fade, or you change `SHOW_END` or `PAN`, either make the file again with matching numbers (`st` is `SHOW_END` minus `PAN`, `d` is `PAN`) or set `BROWSER_FADE` to `true` in `index.html`.
 
 ### Cues
 
@@ -102,14 +105,15 @@ The timings are constants near the start of the animation code in `index.html`. 
 | `LEAD` | 4 | Crawl starts this long after the title appears |
 | `CRAWL_SPEED` | 0.08 | Crawl speed, in screen heights per second |
 | `SHOW_END` | 82.98 | Black by this point in the music |
-| `PAN` | 5 | Length of the closing slide and music fade |
+| `PAN` | 5 | Length of the closing slide |
+| `BROWSER_FADE` | false | `true` lets the page fade the music during the slide, instead of the audio file |
 | `PAN_HEIGHT` | 2.5 | How far the stars slide, in screen heights |
 | `BLACK` | 3 | Black before starting over, when `LOOP` is on |
 | `LOOP` | false | Set to `true` to start over after the ending |
 
 ## Browsers
 
-Tested in Chromium. Firefox and Safari should work, but the full show has not been tested there.
+Tested in Chromium and Firefox. Current versions of Safari should work, but have not been tested yet.
 
 ## License
 

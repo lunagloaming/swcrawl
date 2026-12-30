@@ -84,8 +84,8 @@
   }
   body.started #bar { visibility: visible; }
   #pause { min-width: 5.5em; }
-  #seek { accent-color: var(--yellow); flex: 1; min-width: 0; margin: 0; opacity: 0; transition: opacity .25s; cursor: pointer; }
-  #bar:hover #seek, #seek:active, #seek:focus-visible { opacity: 1; }
+  #seek { accent-color: var(--yellow); flex: 1; min-width: 0; margin: 0; opacity: 0; pointer-events: none; transition: opacity .25s; cursor: pointer; }
+  #bar.near #seek, #seek:active, #seek:focus-visible { opacity: 1; pointer-events: auto; }
 
 </style>
 </head>
@@ -114,8 +114,10 @@ function inline(s) {
   s = s.replace(/\\([\\*_#\-–—])/g, (_, c) => String.fromCharCode(0xE000 + '\\*_#-–—'.indexOf(c)));
   s = s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const rules = [
-    [/\*\*\*(?=\S)([^]*?\S)\*\*\*/g, '<strong><em>$1</em></strong>'],
-    [/\*\*(?=\S)([^]*?\S)\*\*/g, '<strong>$1</strong>'],
+    [/\*\*\*(?=[^\s*])([^*]*[^\s*])\*\*\*/g, '<strong><em>$1</em></strong>'],
+    [/\*\*\*(?=[^\s*])([^*]*[^\s*])\*(?!\*)([^]*?\S)\*\*(?!\*)/g, '<strong><em>$1</em>$2</strong>'],
+    [/(?<!\*)\*(?=[^\s*])([^*]*)\*\*(?=[^\s*])([^*]*[^\s*])\*\*\*(?!\*)/g, '<em>$1<strong>$2</strong></em>'],
+    [/\*\*(?=[^\s*])([^]*?\S)\*\*(?!\*)/g, '<strong>$1</strong>'],
     [/(?<![\p{L}\p{N}_])__(?=\S)([^]*?\S)__(?![\p{L}\p{N}_])/gu, '<strong>$1</strong>'],
     [/\*(?=[^\s*])([^*]*[^\s*])\*/g, '<em>$1</em>'],
     [/(?<![\p{L}\p{N}_])_(?=[^\s_])([^]*?[^\s_])_(?![\p{L}\p{N}_])/gu, '<em>$1</em>'],
@@ -190,6 +192,8 @@ const LOOP = false;            // start over after the ending
 const SHOW_END = 84 - 1.02;    // black by now, counted from the splash and first note, wherever the text is:
                                // 1:24 in the raw recording, less the 1.02 s trimmed off its start
 const PAN = 5;                  // closing pan: stars slide up and thin out to black
+const BROWSER_FADE = false;    // false: the fade is already in the audio file (iPhones ignore volume changes);
+                               // true: the page fades the music during the closing pan
 const PAN_HEIGHT = 2.5;        // how far the pan goes, in screen heights
 const BLACK = 3;               // black screen before starting over, when looping
 let loaded = false;            // the text and music have arrived
@@ -208,7 +212,12 @@ const panStart = () => showEnd() - PAN;
 function setPaused(p) { paused = p; $('pause').textContent = p ? 'Play' : 'Pause'; }
 function begin() {
   if (started || $('begin').disabled) return;
-  if (!loaded) { eager = true; $('begin').textContent = 'Loading . . .'; return; }
+  if (!loaded) {
+    eager = true;
+    music.play().catch(() => {}); music.pause();    // Safari: this click must be the one that allows sound
+    $('begin').textContent = 'Loading . . .';
+    return;
+  }
   started = true;
   document.body.classList.add('started');
   $('begin').blur();           // so Space goes back to meaning pause
@@ -218,7 +227,7 @@ function begin() {
 }
 function rewind() {
   clock = PILL_FADE; finished = false;
-  music.pause(); music.currentTime = 0;
+  stopMusic(); music.currentTime = 0;
 }
 function restart() { rewind(); setPaused(false); }
 
@@ -226,15 +235,28 @@ function restart() { rewind(); setPaused(false); }
 const music = $('music');
 let musicBusy = false, musicFailed = false;
 
+let ownPause = false;          // we stopped the music, not the listener
+function stopMusic() {
+  if (!music.paused) { ownPause = true; music.pause(); }
+}
+music.onpause = () => {        // headphones unplugged, a system pause and so on
+  if (ownPause) ownPause = false;
+  else if (started && !music.ended) setPaused(true);
+};
+if ('mediaSession' in navigator) {    // media keys
+  navigator.mediaSession.setActionHandler('pause', () => { if (started) setPaused(true); });
+  navigator.mediaSession.setActionHandler('play', () => finished ? restart() : started ? setPaused(false) : begin());
+}
+
 function unlockMusic() {
   if (musicFailed) return;
   // Safari only allows a later play() if one was made during the click itself.
   musicBusy = true; music.muted = true;
-  music.play().then(() => { music.pause(); music.currentTime = 0; }).catch(() => {})
+  music.play().then(() => { stopMusic(); music.currentTime = 0; }).catch(() => {})
     .finally(() => { music.muted = false; musicBusy = false; });
 }
 // Animation stops in a hidden tab, so the music must too.
-document.addEventListener('visibilitychange', () => { if (document.hidden) music.pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopMusic(); });
 
 // The music is the master clock: run slightly fast or slow until the picture matches it.
 function musicPace() {
@@ -244,13 +266,13 @@ function musicPace() {
 }
 function playMusic(running) {
   if (musicBusy || musicFailed) return;
-  music.volume = 1 - panProgress();      // fades exactly as fast as the stars slide up
+  if (BROWSER_FADE) music.volume = 1 - panProgress();      // as fast as the stars slide up
   const wanted = running && clock >= splashStart() && !music.ended;
   if (wanted && music.paused) {
     musicBusy = true;
     music.play().catch(e => { musicFailed = e.name !== 'AbortError'; })
       .finally(() => { musicBusy = false; });
-  } else if (!wanted && !music.paused) music.pause();
+  } else if (!wanted) stopMusic();
 }
 
 function placeSlider() {
@@ -397,12 +419,20 @@ const actions = {
   ' ': () => !started ? begin() : finished ? restart() : setPaused(!paused),
 };
 $('pause').onclick = actions[' '];
+// Mouse: pointing at the strip shows the slider. Touch: the first tap only shows it, so
+// that tap can't also move it; a tap elsewhere hides it. (detail is 0 for keyboard clicks.)
+const bar = $('bar'), near = on => bar.classList.toggle('near', on);
+bar.onpointerenter = e => { if (e.pointerType !== 'touch') near(true); };
+bar.onpointerleave = e => { if (e.pointerType !== 'touch') near(false); };
+bar.onclick = e => { if (e.detail > 0) near(true); };
+addEventListener('pointerdown', e => { if (!bar.contains(e.target)) near(false); });
 $('seek').oninput = e => seekTo(+e.target.value);
 $('seek').onpointerdown = () => { scrubbing = true; };
 for (const ev of ['pointerup', 'pointercancel', 'blur']) addEventListener(ev, () => { scrubbing = false; });
 
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.repeat) { if (e.key === 'Enter') e.preventDefault(); return; }    // key held down
   const action = actions[e.key.toLowerCase()];
   if (!action || (e.key === ' ' && e.target.tagName === 'BUTTON')) return;
   e.preventDefault(); action();
