@@ -74,7 +74,21 @@ ffmpeg -ss 1.02 -i your-music.flac -t 82.98 -map 0:a:0 \
   -af "afade=t=out:st=77.98:d=5:curve=hsin" -q:a 0 soundtrack.mp3
 ```
 
-The `afade` part puts the closing fade in the file itself, matched to the slide of the stars, because iPhones and iPads ignore volume changes made by a page. If your file has no fade, or you change `SHOW_END` or `PAN`, either make the file again with matching numbers (`st` is `SHOW_END` minus `PAN`, `d` is `PAN`) or set `BROWSER_FADE` to `true` in `index.html`.
+The `afade` part fades the music out at the end, at the same rate as the stars slide away.
+
+### The closing fade
+
+There are two ways to fade the music. Use one or the other, because both together fade it too fast.
+
+| | In the audio file (default) | By the page |
+|---|---|---|
+| How | The `afade` part of the command above | Leave out `-af "afade=..."`, and set `BROWSER_FADE` to `true` in `index.html` |
+| Works in | Every browser | Not in Safari on iPhones and iPads, and possibly not in some other versions of Safari |
+| If you change `SHOW_END` or `PAN` | Make the file again: `st` is `SHOW_END` minus `PAN`, and `d` is `PAN` | Nothing to do |
+
+**Safari on iPhones and iPads ignores volume changes made by a page.** With the page's own fade, the music there stays at full volume until the show ends, then stops abruptly. If your audience may be on phones, put the fade in the file.
+
+If your file has no fade and `BROWSER_FADE` is still `false`, the music ends abruptly in every browser.
 
 ### Cues
 
@@ -107,7 +121,7 @@ The timings are constants near the start of the animation code in `index.html`. 
 | `CRAWL_SPEED` | 0.08 | Crawl speed, in screen heights per second |
 | `SHOW_END` | 82.98 | Black by this point in the music |
 | `PAN` | 5 | Length of the closing slide |
-| `BROWSER_FADE` | false | `true` lets the page fade the music during the slide, instead of the audio file |
+| `BROWSER_FADE` | false | `true` lets the page fade the music during the slide, for a file without its own fade. [Doesn't work on iPhones and iPads](#the-closing-fade) |
 | `PAN_HEIGHT` | 2 | How far the stars slide, in screen heights |
 | `NEXT_PAGE` | empty | Page to go to when the show is over, such as `/`. Empty stays on the black screen |
 | `BLACK` | 3 | Black before starting over, when `LOOP` is on |
@@ -139,7 +153,7 @@ iPhones often refuse sound that doesn't start with a tap, but the music comes in
 
 ## Browsers
 
-Tested in Chromium and Firefox. Current versions of Safari should work, but have not been tested yet.
+Tested in Chromium, Firefox, and Safari on an iPhone. Current versions of Safari on a Mac should work, but have not been tested yet.
 
 ## License
 
