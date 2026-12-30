@@ -166,11 +166,33 @@ function parseShow(file) {
   if (parts.length < 3) return { opening: '', title: '', text: file };
   return { opening: parts[0].trim(), title: parts[1].trim(), text: parts.slice(2).join('---') };
 }
-// Fetched whole, so the slider works even if the server can't send parts of a file.
-async function loadMusic() {
+// iPhones only allow sound that starts with the tap itself, but the music comes in later, with
+// the title. So the track is rebuilt with silence in front, up to the title: it can start with
+// the click and never has to stop, and its position is the same as the clock.
+async function loadMusic(textLoaded) {
   const reply = await fetch(MUSIC_FILE);
   if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
-  $('music').src = URL.createObjectURL(await reply.blob());
+  const sound = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await reply.arrayBuffer());
+  await textLoaded;            // the opening line decides when the title comes
+  trackURL = URL.createObjectURL(wav(sound, splashStart()));
+}
+// A 16-bit stereo WAV file: some seconds of silence, then the sound (none: just silence).
+function wav(sound, silence, rate = 44100) {
+  const lead = Math.round(silence * rate), frames = lead + (sound ? sound.length : 0);
+  const head = new DataView(new ArrayBuffer(44)), data = new Int16Array(frames * 2);
+  const text = (at, t) => [...t].forEach((c, i) => head.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); head.setUint32(4, 36 + data.byteLength, true); text(8, 'WAVEfmt ');
+  head.setUint32(16, 16, true); head.setUint16(20, 1, true); head.setUint16(22, 2, true);
+  head.setUint32(24, rate, true); head.setUint32(28, rate * 4, true);
+  head.setUint16(32, 4, true); head.setUint16(34, 16, true);
+  text(36, 'data'); head.setUint32(40, data.byteLength, true);
+  for (let c = 0; sound && c < 2; c++) {
+    const from = sound.getChannelData(Math.min(c, sound.numberOfChannels - 1));
+    for (let i = 0, to = lead * 2 + c; i < from.length; i++, to += 2) {
+      data[to] = Math.max(-1, Math.min(1, from[i])) * 32767;
+    }
+  }
+  return new Blob([head, data], { type: 'audio/wav' });
 }
 async function loadShow() {
   const reply = await fetch(TEXT_FILE, { cache: 'no-cache' });    // always the latest edit
@@ -203,6 +225,7 @@ const BROWSER_FADE = false;    // false: the fade is already in the audio file (
                                // true: the page fades the music during the closing pan
 const PAN_HEIGHT = 2;          // how far the pan goes, in screen heights
 const BLACK = 3;               // black screen before starting over, when looping
+const NEXT_PAGE = '';          // where to go when the show is over, such as '/'; '' stays on the black screen
 let loaded = false;            // the text and music have arrived
 let eager = false;             // clicked before that
 let started = false;           // becomes true on the first click or key
@@ -221,26 +244,33 @@ function begin() {
   if (started || $('begin').disabled) return;
   if (!loaded) {
     eager = true;
-    music.play().catch(() => {}); music.pause();    // Safari: this click must be the one that allows sound
+    // Safari: this click must be the one that allows sound, so play a moment of silence with it.
+    music.src = URL.createObjectURL(wav(null, 0.1));
+    music.play().catch(() => {});
     $('begin').textContent = 'Loading . . .';
     return;
   }
   started = true;
   document.body.classList.add('started');
   $('begin').blur();           // so Space goes back to meaning pause
-  unlockMusic();
+  if (trackURL) music.src = trackURL;
   restart();
   clock = 0;                   // only the first showing has a pill to fade out
+  music.currentTime = 0;
+  playMusic(true);             // now, not on the next frame: it has to be part of the click
 }
 function rewind() {
   clock = PILL_FADE; finished = false;
-  stopMusic(); music.currentTime = 0;
+  stopMusic(); music.currentTime = clock;
 }
 function restart() { rewind(); setPaused(false); }
 
-/* ---------- Music: starts with the splash, pauses with the show ---------- */
+/* ---------- Music: heard from the splash on, pauses with the show ---------- */
 const music = $('music');
+let trackURL = '';             // the music with silence in front; stays empty without music
 let musicBusy = false, musicFailed = false;
+// iPhones: play even with the ring switch on silent.
+if (navigator.audioSession) try { navigator.audioSession.type = 'playback'; } catch {}
 
 let ownPause = false;          // we stopped the music, not the listener
 function stopMusic() {
@@ -255,26 +285,19 @@ if ('mediaSession' in navigator) {    // media keys
   navigator.mediaSession.setActionHandler('play', () => finished ? restart() : started ? setPaused(false) : begin());
 }
 
-function unlockMusic() {
-  if (musicFailed) return;
-  // Safari only allows a later play() if one was made during the click itself.
-  musicBusy = true; music.muted = true;
-  music.play().then(() => { stopMusic(); music.currentTime = 0; }).catch(() => {})
-    .finally(() => { music.muted = false; musicBusy = false; });
-}
 // Animation stops in a hidden tab, so the music must too.
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopMusic(); });
 
 // The music is the master clock: run slightly fast or slow until the picture matches it.
 function musicPace() {
   if (music.paused || musicBusy || music.ended) return 1;
-  const behind = splashStart() + music.currentTime - clock;
+  const behind = music.currentTime - clock;
   return Math.abs(behind) < 0.03 ? 1 : 1 + Math.max(-0.5, Math.min(0.5, behind));
 }
 function playMusic(running) {
   if (musicBusy || musicFailed) return;
   if (BROWSER_FADE) music.volume = 1 - panProgress();      // as fast as the stars slide up
-  const wanted = running && clock >= splashStart() && !music.ended;
+  const wanted = running && !music.ended;
   if (wanted && music.paused) {
     musicBusy = true;
     music.play().catch(e => { musicFailed = e.name !== 'AbortError'; })
@@ -288,7 +311,7 @@ function placeSlider() {
 }
 function seekTo(t) {
   clock = t;
-  music.currentTime = Math.max(0, t - splashStart());
+  music.currentTime = t;
   if (finished && t < showEnd()) { finished = false; setPaused(false); }   // back from the end: play on
 }
 
@@ -322,6 +345,13 @@ function placeSplash() {
     `translate(-50%, -50%) translateY(${-(1 - scale) * 0.32 * innerHeight}px) scale(${scale})`;
 }
 
+// Remember that today's show has been seen, so another page can send people here once a day,
+// then move on. The day turns over at 6 in the morning, so a late night is still the same day.
+function leave() {
+  try { localStorage.setItem('swcrawl-seen', new Date(Date.now() - 6 * 3600e3).toDateString()); } catch {}
+  if (NEXT_PAGE) location.replace(NEXT_PAGE + location.search);
+}
+
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1);   // no jump after a hidden tab
   last = now;
@@ -329,7 +359,7 @@ function frame(now) {
   if (running) {
     clock += dt * musicPace();
     if (LOOP) { if (clock >= showEnd() + BLACK) rewind(); }
-    else if (clock >= showEnd()) { clock = showEnd(); finished = true; setPaused(true); }
+    else if (clock >= showEnd()) { clock = showEnd(); finished = true; setPaused(true); leave(); }
   }
   // Everything on screen follows from the clock, so the slider can jump anywhere.
   distance = Math.max(0, clock - crawlStart()) * CRAWL_SPEED;
@@ -456,7 +486,8 @@ addEventListener('resize', () => { drawStars(); drawSplash(); });
 
 drawStars(); wake();
 const silent = e => { musicFailed = true; console.warn(`No music: ${e.message}`); };
-Promise.all([loadShow(), loadMusic().catch(silent)]).then(() => {
+const textLoaded = loadShow();
+Promise.all([textLoaded, loadMusic(textLoaded).catch(silent)]).then(() => {
   loaded = true;
   if (eager) begin();
 }).catch(e => {

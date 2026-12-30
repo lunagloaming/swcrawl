@@ -1,6 +1,6 @@
 # swcrawl
 
-A 1977-style space opera opening in a single web page: a quiet blue line of text, a big outlined title that recedes into the stars, and a yellow message that crawls away into the distance. You write the message in a text file, in simple Markdown.
+A 1977-style space opera opening in a single web page: a quiet blue line of text, a big outlined title that recedes into the stars, and a yellow message that crawls away into the distance. You write the message in a text file, in custom Markdown.
 
 It is one HTML file and your text, with no dependencies and no build step.
 
@@ -109,8 +109,33 @@ The timings are constants near the start of the animation code in `index.html`. 
 | `PAN` | 5 | Length of the closing slide |
 | `BROWSER_FADE` | false | `true` lets the page fade the music during the slide, instead of the audio file |
 | `PAN_HEIGHT` | 2 | How far the stars slide, in screen heights |
+| `NEXT_PAGE` | empty | Page to go to when the show is over, such as `/`. Empty stays on the black screen |
 | `BLACK` | 3 | Black before starting over, when `LOOP` is on |
 | `LOOP` | false | Set to `true` to start over after the ending |
+
+## In front of another page
+
+The crawl can be an opening for another page on the same site. Set `NEXT_PAGE` in `index.html` to that page's address, such as `/`, and the crawl goes there when it's over.
+
+When the show ends, it also saves the date in the browser's local storage as `swcrawl-seen`. The other page can use that to send each visitor to the crawl once a day. Put this in its `<head>`, with the address of your crawl:
+
+```html
+<script>
+try {
+  const today = new Date(Date.now() - 6 * 3600e3).toDateString();
+  localStorage.setItem('swcrawl-test', '1'); localStorage.removeItem('swcrawl-test');
+  if (localStorage.getItem('swcrawl-seen') !== today) location.replace('/crawl/');
+} catch {}
+</script>
+```
+
+- The day turns over at 6 in the morning, so a late night still counts as the same day. The same sum is in `leave()` in `index.html`; change both together.
+- If the browser blocks local storage, the script skips the crawl. Otherwise the two pages would send the visitor back and forth forever.
+- The date is saved only at the end, so leaving early means seeing it again.
+
+## How the sound works
+
+iPhones often refuse sound that doesn't start with a tap, but the music comes in 8 seconds after the click. So the page decodes the music, puts silence in front of it up to the title, and starts that track with the click. Its position is then the same as the show's clock, and the picture follows it.
 
 ## Browsers
 
