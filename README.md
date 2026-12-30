@@ -53,8 +53,9 @@ Leave the first or second part empty to skip it. If the file has fewer than two 
 | `#`, `##`, `###` | Headings larger than the text |
 | `####`, `#####`, `######` | Headings smaller than the text |
 | `**bold**`, `*italic*`, `***both***` | Bold, italic, both (underscores work too) |
+| `-> text <-` on its own line | A centered line at the normal text size (`\->` for a plain arrow) |
 | `-Name` on its own line | A signature, aligned right: any line starting with a dash and no space after it (`\-` for a plain dash) |
-| Blank line | New paragraph |
+| Blank line | New paragraph, with a gap. This is the only spacing between lines, so leave it out for none, or add more for a bigger gap |
 | Two spaces or `\` at the end of a line | Line break |
 | `\*`, `\_`, `\#`, `\-`, `\\` | The character itself |
 
@@ -107,7 +108,7 @@ The timings are constants near the start of the animation code in `index.html`. 
 | `SHOW_END` | 82.98 | Black by this point in the music |
 | `PAN` | 5 | Length of the closing slide |
 | `BROWSER_FADE` | false | `true` lets the page fade the music during the slide, instead of the audio file |
-| `PAN_HEIGHT` | 2.5 | How far the stars slide, in screen heights |
+| `PAN_HEIGHT` | 2 | How far the stars slide, in screen heights |
 | `BLACK` | 3 | Black before starting over, when `LOOP` is on |
 | `LOOP` | false | Set to `true` to start over after the ending |
 

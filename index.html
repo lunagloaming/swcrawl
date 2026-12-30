@@ -37,11 +37,14 @@
     color: var(--yellow); line-height: 1.35; font-weight: 500;
     text-align: justify; hyphens: auto; overflow-wrap: break-word; will-change: transform;
   }
-  #crawl p { margin: 0 0 1.1em; }
+  /* Lines carry no spacing of their own: each blank line in the text adds one gap. */
+  #crawl p { margin: 0; }
+  #crawl .gap { height: 1.1em; }
   #crawl .signature { text-align: right; }
+  #crawl .centered { text-align: center; hyphens: manual; }
   #crawl strong { font-weight: 900; color: var(--bright); }
   #crawl h1, #crawl h2, #crawl h3, #crawl h4, #crawl h5, #crawl h6 {
-    margin: 0 0 .6em; text-align: center; line-height: 1.15; font-weight: 700; hyphens: manual;
+    margin: 0; text-align: center; line-height: 1.15; font-weight: 700; hyphens: manual;
   }
   /* # to ### are larger than the text, #### to ###### are smaller. */
   #crawl h1 { font-size: 2.2em; }
@@ -128,19 +131,23 @@ function inline(s) {
 }
 function markdown(src) {
   const out = [];
-  let para = [];
+  let para = [], c;
   const flush = () => {
     if (para.length) out.push(`<p>${inline(para.join('\n').trim())}</p>`);
     para = [];
   };
-  for (const line of src.replace(/\r\n?/g, '\n').split('\n')) {
+  for (const line of src.trim().replace(/\r\n?/g, '\n').split('\n')) {
     const h = line.match(/^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/);
     if (h) { flush(); out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); }
+    // Centered line: -> text <-
+    else if ((c = line.match(/^ {0,3}->[ \t]*(\S.*?)[ \t]*<-[ \t]*$/))) {
+      flush(); out.push(`<p class="centered">${inline(c[1])}</p>`);
+    }
     // Signature: a dash touching the name. "- item" and "---" are left alone; "\-" escapes it.
     else if (/^ {0,3}(?:-{1,2}|[–—])(?![\s-])/.test(line)) {
       flush(); out.push(`<p class="signature">${inline(line.trim())}</p>`);
     }
-    else if (!line.trim()) flush();
+    else if (!line.trim()) { flush(); out.push('<div class="gap"></div>'); }
     else para.push(line);
   }
   flush();
@@ -194,7 +201,7 @@ const SHOW_END = 84 - 1.02;    // black by now, counted from the splash and firs
 const PAN = 5;                  // closing pan: stars slide up and thin out to black
 const BROWSER_FADE = false;    // false: the fade is already in the audio file (iPhones ignore volume changes);
                                // true: the page fades the music during the closing pan
-const PAN_HEIGHT = 2.5;        // how far the pan goes, in screen heights
+const PAN_HEIGHT = 2;          // how far the pan goes, in screen heights
 const BLACK = 3;               // black screen before starting over, when looping
 let loaded = false;            // the text and music have arrived
 let eager = false;             // clicked before that
