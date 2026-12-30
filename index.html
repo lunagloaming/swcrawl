@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opening Crawl</title>
+<style>
+  :root { --yellow: #ffd83d; --bright: #ffeb85; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font-family: "Libre Franklin", "Franklin Gothic Medium", "News Gothic MT", "Noto Sans", Arial, sans-serif; }
+  body.idle { cursor: none; }
+  #stars { position: fixed; left: 0; top: 0; will-change: transform; }
+
+  #splash {
+    position: fixed; left: 50%; top: 50%; opacity: 0; will-change: transform, opacity;
+    pointer-events: none;
+  }
+
+  /* The stage supplies the perspective and fades the text out far away. */
+  #stage {
+    position: fixed; inset: 0; overflow: hidden;
+    perspective: 70vh; perspective-origin: 50% 50%;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 14%, #000 38%);
+            mask-image: linear-gradient(to bottom, transparent 14%, #000 38%);
+  }
+  /* A long floor hinged at the bottom of the screen, leaning into the distance. */
+  #plane {
+    --w: min(92vw, 135vh);
+    position: absolute; bottom: 0; left: calc(50% - var(--w) / 2);
+    width: var(--w); height: 600vh; overflow: hidden;
+    transform-origin: 50% 100%; transform: rotateX(55deg);
+    font-size: calc(var(--w) / 20);
+  }
+  #crawl {
+    position: absolute; top: 100%; left: 0; width: 100%; padding: 0 .3em;
+    color: var(--yellow); line-height: 1.35; font-weight: 500;
+    text-align: justify; hyphens: auto; overflow-wrap: break-word; will-change: transform;
+  }
+  #crawl p { margin: 0 0 1.1em; }
+  #crawl .signature { text-align: right; }
+  #crawl strong { font-weight: 900; color: var(--bright); }
+  #crawl h1, #crawl h2, #crawl h3, #crawl h4, #crawl h5, #crawl h6 {
+    margin: 0 0 .6em; text-align: center; line-height: 1.15; font-weight: 700; hyphens: manual;
+  }
+  /* # to ### are larger than the text, #### to ###### are smaller. */
+  #crawl h1 { font-size: 2.2em; }
+  #crawl h2 { font-size: 1.65em; }
+  #crawl h3 { font-size: 1.25em; }
+  #crawl h4 { font-size: .85em; }
+  #crawl h5 { font-size: .7em; }
+  #crawl h6 { font-size: .55em; }
+
+  button { font: inherit; }
+  button {
+    padding: .45em 1em; border: 1px solid #ffd83d88; border-radius: 6px;
+    background: #000a; color: var(--yellow); cursor: pointer;
+  }
+  button:hover { background: #ffd83d2b; }
+  :focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }
+  /* The quiet blue line before the show. */
+  #opening {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: max-content; max-width: 94vw; white-space: pre-line; opacity: 0;
+    color: #4bd5ee; font-size: min(3.9vw, 8vh); line-height: 1.4; font-weight: 500;
+    pointer-events: none;
+  }
+
+  /* Browsers only allow sound after a click, so the show waits for this one. */
+  #begin {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    padding: .5em 1.5em; border: 2px solid var(--yellow); border-radius: 999px;
+    color: var(--yellow); font-size: 22px; font-weight: 500;
+  }
+  #begin:disabled { cursor: default; border-radius: 1em; width: max-content; max-width: 90vw; background: #000a; }
+  body.started #begin {
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity 1s, visibility 0s 1s;
+  }
+  /* A strip along the bottom. Pointing anywhere in it brings up the position slider. */
+  #bar {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 16px;
+    display: flex; align-items: center; gap: 16px; font-size: 14px; visibility: hidden;
+  }
+  body.started #bar { visibility: visible; }
+  #pause { min-width: 5.5em; }
+  #seek { accent-color: var(--yellow); flex: 1; min-width: 0; margin: 0; opacity: 0; transition: opacity .25s; cursor: pointer; }
+  #bar:hover #seek, #seek:active, #seek:focus-visible { opacity: 1; }
+
+</style>
+</head>
+<body>
+<canvas id="stars" aria-hidden="true"></canvas>
+<canvas id="splash" role="img"></canvas>
+<div id="stage"><div id="plane"><div id="crawl"></div></div></div>
+
+<!-- Put the music next to this page as soundtrack.mp3; without it the show is silent. -->
+<audio id="music"></audio>
+<div id="opening"></div>
+<button id="begin">Click here</button>
+
+<div id="bar">
+  <input id="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Position">
+  <button id="pause" title="Space">Pause</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const crawl = $('crawl');
+
+/* ---------- Markdown: headings, bold, italic, paragraphs, line breaks ---------- */
+function inline(s) {
+  // Park backslash-escaped characters in the private use area so they stay literal.
+  s = s.replace(/\\([\\*_#\-–—])/g, (_, c) => String.fromCharCode(0xE000 + '\\*_#-–—'.indexOf(c)));
+  s = s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const rules = [
+    [/\*\*\*(?=\S)([^]*?\S)\*\*\*/g, '<strong><em>$1</em></strong>'],
+    [/\*\*(?=\S)([^]*?\S)\*\*/g, '<strong>$1</strong>'],
+    [/(?<![\p{L}\p{N}_])__(?=\S)([^]*?\S)__(?![\p{L}\p{N}_])/gu, '<strong>$1</strong>'],
+    [/\*(?=[^\s*])([^*]*[^\s*])\*/g, '<em>$1</em>'],
+    [/(?<![\p{L}\p{N}_])_(?=[^\s_])([^]*?[^\s_])_(?![\p{L}\p{N}_])/gu, '<em>$1</em>'],
+  ];
+  for (const [re, to] of rules) s = s.replace(re, to);
+  return s.replace(/( {2,}|\\)\n/g, '<br>')
+          .replace(/[\uE000-\uE006]/g, c => '\\*_#-–—'[c.charCodeAt(0) - 0xE000]);
+}
+function markdown(src) {
+  const out = [];
+  let para = [];
+  const flush = () => {
+    if (para.length) out.push(`<p>${inline(para.join('\n').trim())}</p>`);
+    para = [];
+  };
+  for (const line of src.replace(/\r\n?/g, '\n').split('\n')) {
+    const h = line.match(/^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/);
+    if (h) { flush(); out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); }
+    // Signature: a dash touching the name. "- item" and "---" are left alone; "\-" escapes it.
+    else if (/^ {0,3}(?:-{1,2}|[–—])(?![\s-])/.test(line)) {
+      flush(); out.push(`<p class="signature">${inline(line.trim())}</p>`);
+    }
+    else if (!line.trim()) flush();
+    else para.push(line);
+  }
+  flush();
+  return out.join('');
+}
+
+/* ---------- The text: crawl.txt, fetched while "Click here" is showing ---------- */
+const TEXT_FILE = 'crawl.txt';
+const MUSIC_FILE = 'soundtrack.mp3';
+const show = { opening: '', title: '', text: '' };
+
+// Three parts separated by lines of ---: opening line, title, crawl.
+// With fewer separators than that, the whole file is the crawl.
+function parseShow(file) {
+  const parts = file.replace(/\r\n?/g, '\n').split(/^---[ \t]*$/m);
+  if (parts.length < 3) return { opening: '', title: '', text: file };
+  return { opening: parts[0].trim(), title: parts[1].trim(), text: parts.slice(2).join('---') };
+}
+// Fetched whole, so the slider works even if the server can't send parts of a file.
+async function loadMusic() {
+  const reply = await fetch(MUSIC_FILE);
+  if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
+  $('music').src = URL.createObjectURL(await reply.blob());
+}
+async function loadShow() {
+  const reply = await fetch(TEXT_FILE, { cache: 'no-cache' });    // always the latest edit
+  if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
+  Object.assign(show, parseShow(await reply.text()));
+  $('opening').textContent = show.opening;
+  crawl.innerHTML = markdown(show.text);
+  drawSplash();
+}
+
+/* ---------- Animation: distance is measured in screen heights ---------- */
+let distance = 0, paused = false, last = 0;
+let finished = false;          // stopped on the final black screen
+let scrubbing = false;         // the position slider is being dragged
+
+/* Opening timeline, in seconds */
+const PILL_FADE = 1;           // "Click here" and the stars fade to black (matches #begin)
+const OPENING = 5;             // blue text on screen, both fades included
+const OPENING_FADE = 0.33;     // each of those fades
+const QUIET = 2;               // black screen before the splash
+const SPLASH_SIZE = 1.08;      // starting size: 1 just fills the screen, more spills over the edge
+const SPLASH_TIME = 10;        // the splash recedes from its first frame and is gone by now
+const LEAD = 4;                // the crawl starts this long after the splash appears
+const CRAWL_SPEED = 0.08;      // screen heights per second
+const LOOP = false;            // start over after the ending
+const SHOW_END = 84 - 1.02;    // black by now, counted from the splash and first note, wherever the text is:
+                               // 1:24 in the raw recording, less the 1.02 s trimmed off its start
+const PAN = 5;                  // closing pan: stars slide up and thin out to black
+const PAN_HEIGHT = 2.5;        // how far the pan goes, in screen heights
+const BLACK = 3;               // black screen before starting over, when looping
+let loaded = false;            // the text and music have arrived
+let eager = false;             // clicked before that
+let started = false;           // becomes true on the first click or key
+let pan = 0;                   // time since the closing pan began
+let clock = 0;                 // time since the start of the show
+
+const splash = $('splash');
+const splashWords = () => show.title.split(/\s+/).filter(Boolean);
+const splashStart = () => PILL_FADE + (show.opening ? OPENING : 0) + QUIET;
+const crawlStart = () => splashStart() + (splashWords().length ? LEAD : 0);
+const showEnd = () => splashStart() + SHOW_END;
+const panStart = () => showEnd() - PAN;
+
+function setPaused(p) { paused = p; $('pause').textContent = p ? 'Play' : 'Pause'; }
+function begin() {
+  if (started || $('begin').disabled) return;
+  if (!loaded) { eager = true; $('begin').textContent = 'Loading . . .'; return; }
+  started = true;
+  document.body.classList.add('started');
+  $('begin').blur();           // so Space goes back to meaning pause
+  unlockMusic();
+  restart();
+  clock = 0;                   // only the first showing has a pill to fade out
+}
+function rewind() {
+  clock = PILL_FADE; finished = false;
+  music.pause(); music.currentTime = 0;
+}
+function restart() { rewind(); setPaused(false); }
+
+/* ---------- Music: starts with the splash, pauses with the show ---------- */
+const music = $('music');
+let musicBusy = false, musicFailed = false;
+
+function unlockMusic() {
+  if (musicFailed) return;
+  // Safari only allows a later play() if one was made during the click itself.
+  musicBusy = true; music.muted = true;
+  music.play().then(() => { music.pause(); music.currentTime = 0; }).catch(() => {})
+    .finally(() => { music.muted = false; musicBusy = false; });
+}
+// Animation stops in a hidden tab, so the music must too.
+document.addEventListener('visibilitychange', () => { if (document.hidden) music.pause(); });
+
+// The music is the master clock: run slightly fast or slow until the picture matches it.
+function musicPace() {
+  if (music.paused || musicBusy || music.ended) return 1;
+  const behind = splashStart() + music.currentTime - clock;
+  return Math.abs(behind) < 0.03 ? 1 : 1 + Math.max(-0.5, Math.min(0.5, behind));
+}
+function playMusic(running) {
+  if (musicBusy || musicFailed) return;
+  music.volume = 1 - panProgress();      // fades exactly as fast as the stars slide up
+  const wanted = running && clock >= splashStart() && !music.ended;
+  if (wanted && music.paused) {
+    musicBusy = true;
+    music.play().catch(e => { musicFailed = e.name !== 'AbortError'; })
+      .finally(() => { musicBusy = false; });
+  } else if (!wanted && !music.paused) music.pause();
+}
+
+function placeSlider() {
+  const seek = $('seek');
+  seek.min = PILL_FADE; seek.max = showEnd(); seek.value = clock;
+}
+function seekTo(t) {
+  clock = t;
+  music.currentTime = Math.max(0, t - splashStart());
+  if (finished && t < showEnd()) { finished = false; setPaused(false); }   // back from the end: play on
+}
+
+function placeOpening() {
+  const t = clock - PILL_FADE;
+  const level = Math.min(t, OPENING - t) / OPENING_FADE;     // rises, holds, falls
+  $('opening').style.opacity = started ? Math.min(1, Math.max(0, level)) : 0;
+  $('stars').style.opacity = !started || clock >= splashStart() ? 1 : Math.max(0, 1 - clock / PILL_FADE);
+}
+
+// The closing pan from 0 to 1, easing in and out. Moves the stars and fades the music.
+const panProgress = () => (1 - Math.cos(Math.PI * Math.min(1, pan / PAN))) / 2;
+
+function placeSky() {
+  // The leftover text rides along with the stars and fades.
+  const p = panProgress();
+  const shift = `translateY(${-p * PAN_HEIGHT * innerHeight}px)`;
+  $('stars').style.transform = shift;
+  $('stage').style.transform = shift;
+  $('stage').style.opacity = Math.max(0, 1 - pan / (PAN / 4));
+}
+
+function placeSplash() {
+  const t = Math.max(0, clock - splashStart());
+  // Shrinks by the same proportion every second, down to 3% of its first size.
+  const scale = 0.03 ** (t / SPLASH_TIME);
+  const fade = Math.min(1, Math.max(0, (SPLASH_TIME - t) / 2));
+  splash.style.opacity = clock < splashStart() || !splashWords().length ? 0 : fade;
+  // Drift up towards the crawl's horizon, so the text follows the splash.
+  splash.style.transform =
+    `translate(-50%, -50%) translateY(${-(1 - scale) * 0.32 * innerHeight}px) scale(${scale})`;
+}
+
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);   // no jump after a hidden tab
+  last = now;
+  const running = started && !paused && !scrubbing;
+  if (running) {
+    clock += dt * musicPace();
+    if (LOOP) { if (clock >= showEnd() + BLACK) rewind(); }
+    else if (clock >= showEnd()) { clock = showEnd(); finished = true; setPaused(true); }
+  }
+  // Everything on screen follows from the clock, so the slider can jump anywhere.
+  distance = Math.max(0, clock - crawlStart()) * CRAWL_SPEED;
+  pan = Math.max(0, clock - panStart());
+  if (!scrubbing) placeSlider();
+  placeOpening();
+  placeSplash();
+  placeSky();
+  playMusic(running && !document.hidden);
+  crawl.style.transform = `translateY(${-distance * innerHeight}px)`;
+  requestAnimationFrame(frame);
+}
+
+/* ---------- Splash: one word per line, all stretched to the same width ---------- */
+function drawSplash() {
+  const words = splashWords().map(w => w.toUpperCase());
+  splash.setAttribute('aria-label', words.join(' '));
+  if (!words.length) return;
+  const FONT = 200, font = `900 ${FONT}px "Arial Black", "Libre Franklin", "Noto Sans", Arial, sans-serif`;
+  const r = devicePixelRatio || 1;
+  const probe = document.createElement('canvas').getContext('2d');
+  probe.font = font;
+  const ink = words.map(w => {
+    const m = probe.measureText(w);
+    return { left: m.actualBoundingBoxLeft, up: m.actualBoundingBoxAscent,
+             w: Math.max(1, m.actualBoundingBoxLeft + m.actualBoundingBoxRight),
+             h: Math.max(1, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) };
+  });
+  // Row height is 1 unit; the block is as wide as SPLASH_SIZE allows, up to 3.2 rows.
+  const n = words.length, gap = 0.12, rows = n + gap * (n - 1);
+  const rowH = Math.min(innerHeight * SPLASH_SIZE / rows, innerWidth * SPLASH_SIZE / 2.2);
+  const width = Math.min(innerWidth * SPLASH_SIZE, rowH * 3.2);
+  const line = Math.max(2, rowH * 0.035), pad = line * 2;
+  const W = width + pad * 2, H = rowH * rows + pad * 2;
+
+  const shape = color => {     // the filled words, in one colour
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = Math.ceil(W * r); c.height = Math.ceil(H * r);
+    g.font = font; g.fillStyle = color;
+    words.forEach((w, i) => {
+      const b = ink[i], sy = rowH / b.h, sx = Math.min(width / b.w, sy * 2.6);
+      const x = pad + (width - b.w * sx) / 2, y = pad + i * rowH * (1 + gap);
+      g.setTransform(sx * r, 0, 0, sy * r, x * r, y * r);
+      g.fillText(w, b.left, b.up);
+    });
+    return c;
+  };
+  splash.width = Math.ceil(W * r); splash.height = Math.ceil(H * r);
+  splash.style.width = W + 'px'; splash.style.height = H + 'px';
+  // Outline of even thickness: stamp yellow around a circle, then black on top.
+  const g = splash.getContext('2d'), yellow = shape('#ffd83d');
+  for (let a = 0; a < 32; a++) {
+    const t = a / 32 * 2 * Math.PI;
+    g.drawImage(yellow, Math.cos(t) * line * r, Math.sin(t) * line * r);
+  }
+  g.drawImage(shape('#000'), 0, 0);
+}
+
+/* ---------- Stars ---------- */
+function drawStars() {
+  const c = $('stars'), g = c.getContext('2d'), r = devicePixelRatio || 1;
+  // One screen of normal sky, then a stretch below it that thins out to nothing.
+  const height = innerHeight * PAN_HEIGHT;
+  c.width = innerWidth * r; c.height = height * r;
+  c.style.width = innerWidth + 'px'; c.style.height = height + 'px';
+  g.scale(r, r);
+  let seed = 1977;             // fixed seed: same sky after a resize
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const tints = ['#ffffff', '#ffffff', '#cfdcff', '#ffeccf'];
+  const star = y => {
+    const x = rnd() * innerWidth, m = rnd() ** 6;
+    g.globalAlpha = 0.25 + 0.75 * rnd();
+    g.fillStyle = tints[Math.floor(rnd() * tints.length)];
+    g.beginPath(); g.arc(x, y, 0.45 + 1.2 * m, 0, 7); g.fill();
+  };
+  const perScreen = innerWidth * innerHeight / 1800;
+  for (let i = 0; i < perScreen; i++) star(rnd() * innerHeight);
+  for (let i = 0; i < perScreen * (PAN_HEIGHT - 1); i++) {
+    const depth = rnd();       // 0 just below the screen, 1 at the bottom of the sky
+    if (rnd() < (1 - depth) ** 1.5) star(innerHeight + depth * (height - innerHeight));
+  }
+}
+
+/* ---------- Controls ---------- */
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+}
+$('begin').onclick = begin;
+
+const actions = {
+  r: () => started ? restart() : begin(),
+  f: toggleFull,
+  ' ': () => !started ? begin() : finished ? restart() : setPaused(!paused),
+};
+$('pause').onclick = actions[' '];
+$('seek').oninput = e => seekTo(+e.target.value);
+$('seek').onpointerdown = () => { scrubbing = true; };
+for (const ev of ['pointerup', 'pointercancel', 'blur']) addEventListener(ev, () => { scrubbing = false; });
+
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const action = actions[e.key.toLowerCase()];
+  if (!action || (e.key === ' ' && e.target.tagName === 'BUTTON')) return;
+  e.preventDefault(); action();
+});
+
+let idleTimer;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => document.body.classList.toggle('idle', started), 2500);
+}
+for (const ev of ['pointermove', 'pointerdown', 'keydown']) addEventListener(ev, wake);
+addEventListener('resize', () => { drawStars(); drawSplash(); });
+
+drawStars(); wake();
+const silent = e => { musicFailed = true; console.warn(`No music: ${e.message}`); };
+Promise.all([loadShow(), loadMusic().catch(silent)]).then(() => {
+  loaded = true;
+  if (eager) begin();
+}).catch(e => {
+  console.error(e);
+  $('begin').disabled = true;
+  $('begin').textContent = location.protocol === 'file:'
+    ? 'This page has to be opened from a web server'
+    : `Could not load ${TEXT_FILE}`;
+});
+requestAnimationFrame(t => { last = t; frame(t); });
+</script>
+</body>
+</html>

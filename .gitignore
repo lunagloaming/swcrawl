@@ -1,0 +1,8 @@
+# Music is under its own copyright: everyone supplies their own (see README.md)
+*.mp3
+*.m4a
+*.aac
+*.flac
+*.wav
+*.ogg
+*.opus
